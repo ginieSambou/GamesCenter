@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  # Base de données PostgreSQL
+  db:
+    image: postgres:15-alpine
+    container_name: game_db
+    restart: always
+    environment:
+      POSTGRES_USER: gameuser
+      POSTGRES_PASSWORD: gamepassword
+      POSTGRES_DB: gamedb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - game-network
+
+  # Redis pour le broker SocketIO (permet la communication entre les instances de l'app)
+  redis:
+    image: redis:7-alpine
+    container_name: game_redis
+    restart: always
+    networks:
+      - game-network
+
+  # Application Flask (Instance 1)
+  app1:
+    build: .
+    container_name: game_app_1
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://gameuser:gamepassword@db:5432/gamedb
+      REDIS_URL: redis://redis:6379/0
+      FLASK_ENV: production
+      INSTANCE_NAME: "Instance 1"
+      EVENTLET_NO_GREENDNS: "yes"
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "5001:5000"
+    networks:
+      - game-network
+
+  # Application Flask (Instance 2) - pour le côté distribué
+  app2:
+    build: .
+    container_name: game_app_2
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://gameuser:gamepassword@db:5432/gamedb
+      REDIS_URL: redis://redis:6379/0
+      FLASK_ENV: production
+      INSTANCE_NAME: "Instance 2"
+      EVENTLET_NO_GREENDNS: "yes"
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "5002:5000"
+    networks:
+      - game-network
+
+  # Load Balancer Nginx
+  nginx:
+    image: nginx:alpine
+    container_name: game_lb
+    restart: always
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - app1
+      - app2
+    networks:
+      - game-network
+
+networks:
+  game-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
